@@ -49,6 +49,14 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
 
+      // Member: set only their OWN profile photo (merged into the shared photo map).
+      if (key === 'photo') {
+        const photos = (await sbGet('sof_live_member_photos')) || {};
+        if (value) photos[auth.code] = String(value); else delete photos[auth.code];
+        await sbSet('sof_live_member_photos', photos);
+        return res.status(200).json({ ok: true });
+      }
+
       // Member: append their own submission to a whitelisted shared array.
       if (MEMBER_WRITABLE.has(key) && appendItem && typeof appendItem === 'object') {
         // Normalise BOTH sides through codeOf so a login code that carries a name or

@@ -10,7 +10,7 @@ import { exportElementToPdf, exportElementToPagedPdf, exportElementToImage, rend
 import FitToWidth from './FitToWidth';
 import { db } from './lib/db';
 import { loadAllCloudState, saveCloudState } from './lib/cloudStore';
-import { apiLogin, apiLoadState, apiMemberAppend, apiMemberPassword, apiGetKey, getToken, clearToken } from './lib/secureApi';
+import { apiLogin, apiLoadState, apiMemberAppend, apiMemberPassword, apiMemberPhoto, apiGetKey, getToken, clearToken } from './lib/secureApi';
 import { computeSavings, computeLoan, DEFAULT_RATES } from './lib/calcEngine';
 import { 
   Bell, Settings, Users, Wallet, 
@@ -7399,6 +7399,43 @@ function MemberReport() {
   };
   const memberSavingsTotal = memberLatest('sof_savings_by_month', 'total') + memberLatest('sof_deposit_by_month', 'total') + memberLatest('sof_fixedterm_by_month', 'total', FIXEDTERM_BY_MONTH);
   const memberInitials = (memberName || '').trim().split(/\s+/).map((w: string) => w[0] || '').slice(0, 2).join('') || 'JS';
+  // Member profile photo (self-uploaded). Stored in the shared sof_member_photos map, keyed
+  // by member code; a member may set only their OWN via the server (/api/state key:'photo').
+  const [memberPhoto, setMemberPhoto] = useState<string>(() => {
+    const map = getStoredData('sof_member_photos', {}) || {};
+    return map[memberCode] || '';
+  });
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = React.useRef<HTMLInputElement>(null);
+  const onMemberPhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        // Downscale to a small square-ish thumbnail (keeps cloud payload + egress light).
+        const max = 320;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d')?.drawImage(img, 0, 0, w, h);
+        const dataUrl = c.toDataURL('image/jpeg', 0.8);
+        setMemberPhoto(dataUrl);
+        const map = getStoredData('sof_member_photos', {}) || {};
+        map[memberCode] = dataUrl;
+        setStoredData('sof_member_photos', map);  // local cache (member write skips cloud mirror)
+        setPhotoBusy(true);
+        const ok = await apiMemberPhoto(dataUrl);  // persist to cloud via the member path
+        setPhotoBusy(false);
+        if (!ok) alert('រក្សាទុករូបមិនបានសម្រេច។ សូមពិនិត្យអ៊ីនធឺណិត ឬចូល (Login) ម្ដងទៀត។');
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
   // Savings-report rows: this member's monthly savings for the year (active or deposit).
   const memberSavingRows = (() => {
     const active = getStoredData('sof_savings_by_month', {}) || {};
@@ -7710,8 +7747,22 @@ function MemberReport() {
             <div className="absolute -left-10 -top-10 w-32 h-32 rounded-full" style={{ backgroundColor: 'rgba(255,255,255,0.05)' }} />
 
             <div className="relative z-10 flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full flex items-center justify-center font-black text-base shadow-sm shrink-0" style={{ backgroundColor: 'rgba(255,255,255,0.20)', border: '1px solid rgba(255,255,255,0.30)' }}>
-                {memberInitials}
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  title="ប្តូររូបភាព Profile"
+                  className="w-12 h-12 rounded-full flex items-center justify-center font-black text-base shadow-sm overflow-hidden cursor-pointer"
+                  style={{ backgroundColor: 'rgba(255,255,255,0.20)', border: '1px solid rgba(255,255,255,0.30)' }}
+                >
+                  {photoBusy
+                    ? <span className="text-[9px] font-bold">...</span>
+                    : memberPhoto
+                      ? <img src={memberPhoto} alt="" className="w-full h-full object-cover" />
+                      : memberInitials}
+                </button>
+                <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] shadow" style={{ backgroundColor: '#ffffff' }}>📷</span>
+                <input ref={photoInputRef} type="file" accept="image/*" onChange={onMemberPhotoPick} style={{ display: 'none' }} />
               </div>
               <div>
                 <p className="text-[9px] font-extrabold tracking-wider uppercase leading-none mb-1" style={{ color: '#a7f3d0' }}>ស្វាគមន៍សមាជិក</p>

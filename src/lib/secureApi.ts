@@ -144,3 +144,21 @@ export async function apiMemberPassword(value: string): Promise<boolean> {
     return false;
   }
 }
+
+// Member: set only their OWN profile photo (server merges into member_photos).
+export async function apiMemberPhoto(value: string): Promise<boolean> {
+  const token = getToken();
+  if (!token) return false;
+  try {
+    const r = await fetch('/api/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ key: 'photo', value }),
+    });
+    if (r.status === 401) { clearToken(); return false; }
+    const j = await r.json();
+    return !!(j && j.ok);
+  } catch {
+    return false;
+  }
+}
