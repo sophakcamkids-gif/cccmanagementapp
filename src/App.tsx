@@ -6811,7 +6811,32 @@ function MemberReport() {
         const h = Math.max(1, Math.round(img.height * scale));
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
-        c.getContext('2d')?.drawImage(img, 0, 0, w, h);
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, w, h);
+        // Auto-remove the paper background so only the inked print remains (transparent PNG).
+        // The print sits in the centre, so the 4 corners sample the paper colour; any pixel
+        // close to that colour becomes transparent, with a soft edge so the print isn't jagged.
+        // Skipped unless the corners are light (ink-on-paper) — guards a dark/close-up photo.
+        try {
+          const im = ctx.getImageData(0, 0, w, h);
+          const px = im.data;
+          const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + (w - 1)) * 4];
+          let br = 0, bg = 0, bb = 0;
+          for (const o of corners) { br += px[o]; bg += px[o + 1]; bb += px[o + 2]; }
+          br /= 4; bg /= 4; bb /= 4;
+          const bgLum = 0.299 * br + 0.587 * bg + 0.114 * bb;
+          if (bgLum >= 140) {               // only when the background really is light paper
+            const near = 70, far = 135;     // ≤near → transparent, ≥far → kept, between → faded
+            for (let i = 0; i < px.length; i += 4) {
+              const dr = px[i] - br, dg = px[i + 1] - bg, db = px[i + 2] - bb;
+              const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+              if (dist <= near) px[i + 3] = 0;
+              else if (dist < far) px[i + 3] = Math.round(255 * (dist - near) / (far - near));
+            }
+            ctx.putImageData(im, 0, 0);
+          }
+        } catch { /* keep the plain capture if pixel access fails */ }
         setter(c.toDataURL('image/png'));
       };
       img.src = String(reader.result || '');
