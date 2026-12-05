@@ -371,9 +371,11 @@ const fmtNum = (v: any): string =>
 
 const FormattedInput = ({ value, onBlur, className, ...props }: any) => {
   const [isFocused, setIsFocused] = React.useState(false);
+  // When NOT editing, show a zero (or empty) as blank — a table full of "0.00" is hard to read.
+  // While focused we keep the raw value so typing "0.5" etc. isn't swallowed mid-entry.
   const displayValue = isFocused
     ? (value === '-' || value == null ? '' : value)
-    : (value === '-' || value === null || value === undefined || value === '' ? '' : fmtMoney(num(value)));
+    : (value === '-' || value === null || value === undefined || value === '' || num(value) === 0 ? '' : fmtMoney(num(value)));
   
   return (
     <input
