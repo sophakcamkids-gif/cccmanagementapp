@@ -946,8 +946,20 @@ export default function App() {
     const IGNORE = new Set([
       'sof_live_pending_payments', 'sof_live_pending_loan_requests',
       'sof_live_member_notifications', 'sof_live_member_chats', 'sof_live_member_credentials',
-      'sof_live_query_logs', 'sof_live_announcements', 'sof_live_report_signature',
+      'sof_live_member_photos', 'sof_live_query_logs', 'sof_live_announcements', 'sof_live_report_signature',
     ]);
+    // Order-independent JSON. Supabase stores values as jsonb, which REORDERS object keys, so a
+    // plain JSON.stringify of the cloud value never equals the stored local string even when the
+    // data is identical — that made the banner show on EVERY focus. Canonicalise (sort keys)
+    // before comparing so only a genuine data difference flags the tab as stale.
+    const canon = (x: any): string => {
+      const norm = (o: any): any => {
+        if (Array.isArray(o)) return o.map(norm);
+        if (o && typeof o === 'object') { const out: any = {}; for (const key of Object.keys(o).sort()) out[key] = norm(o[key]); return out; }
+        return o;
+      };
+      try { return JSON.stringify(norm(x)); } catch { return ''; }
+    };
     let busy = false;
     const check = async () => {
       if (busy || staleData || document.visibilityState !== 'visible' || !getToken()) return;
@@ -958,8 +970,9 @@ export default function App() {
           if (IGNORE.has(k)) continue;
           let local: string | null = null;
           try { local = localStorage.getItem(k); } catch { /* ignore */ }
-          // Only flag keys this device already has (so lazy/never-loaded keys don't false-trigger).
-          if (local !== null && JSON.stringify(v) !== local) { setStaleData(true); break; }
+          if (local === null) continue;  // key this device never loaded — don't flag
+          let localVal: any; try { localVal = JSON.parse(local); } catch { continue; }
+          if (canon(v) !== canon(localVal)) { setStaleData(true); break; }
         }
       } catch { /* offline — leave as is */ } finally { busy = false; }
     };
