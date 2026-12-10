@@ -5846,6 +5846,23 @@ function GroupInfoAdmin() {
 // the approved loan to the Loans table manually.
 function LoanRequests() {
   const [requests, setRequests] = useState<any[]>(() => getStoredData('sof_pending_loan_requests', []) || []);
+  // Re-pull the queue from the cloud on open + every 20s, so a member's request submitted
+  // AFTER this admin logged in appears without a full reload (the tab doesn't otherwise
+  // re-sync — see the login-only hydration). Members append; the admin always sees the latest.
+  useEffect(() => {
+    let alive = true;
+    const pull = async () => {
+      if (localStorage.getItem('userRole') !== 'admin') return;
+      const fresh = await apiGetKey('sof_live_pending_loan_requests');
+      if (alive && Array.isArray(fresh)) {
+        try { localStorage.setItem('sof_live_pending_loan_requests', JSON.stringify(fresh)); } catch { /* ignore */ }
+        setRequests(fresh);
+      }
+    };
+    pull();
+    const t = setInterval(pull, 20000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
   const removeReq = (id: string) => {
     const all = (getStoredData('sof_pending_loan_requests', []) || []).filter((t: any) => t.id !== id);
     setStoredData('sof_pending_loan_requests', all);
@@ -5899,6 +5916,22 @@ function LoanRequests() {
 
 function History() {
   const [payments, setPayments] = useState<any[]>(() => getStoredData('sof_pending_payments', []) || []);
+  // Re-pull from the cloud on open + every 20s so a member's new deposit/loan payment appears
+  // without a full reload (the tab re-syncs only at login).
+  useEffect(() => {
+    let alive = true;
+    const pull = async () => {
+      if (localStorage.getItem('userRole') !== 'admin') return;
+      const fresh = await apiGetKey('sof_live_pending_payments');
+      if (alive && Array.isArray(fresh)) {
+        try { localStorage.setItem('sof_live_pending_payments', JSON.stringify(fresh)); } catch { /* ignore */ }
+        setPayments(fresh);
+      }
+    };
+    pull();
+    const t = setInterval(pull, 20000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
 
   // A month's rows for a store: the stored month, else carried forward from the most
